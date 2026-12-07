@@ -1,0 +1,5 @@
+Make a launch video for Joinee. An AI-enabled community growth platform: launch branded communities, run events, connect members with each other and see community analytics.
+
+Video: about 20 seconds, 1920x1080, 30 frames per second, all on-screen text in English.
+
+Reply with one TypeScript (React) file for Remotion 4: export a component `Film` and a constant `DURATION_IN_FRAMES`. No external images, fonts or files.

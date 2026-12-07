@@ -1,0 +1,5 @@
+Make a launch video for Community Sprints. A community of practitioners who bring AI into their work. It runs four-week sprints with live case reviews, the AI Champions club and conferences: 60+ speakers from international and Russian big tech, 10,000+ attendees.
+
+Video: about 20 seconds, 1920x1080, 30 frames per second, all on-screen text in English.
+
+Reply with one TypeScript (React) file for Remotion 4: export a component `Film` and a constant `DURATION_IN_FRAMES`. No external images, fonts or files.

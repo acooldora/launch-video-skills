@@ -1,0 +1,5 @@
+Make a launch video for Aesty. A mobile stylist app: it turns saved outfit screenshots into real looks, with virtual try-on, a digital wardrobe and color analysis.
+
+Video: about 20 seconds, 1920x1080, 30 frames per second, all on-screen text in English.
+
+Reply with one TypeScript (React) file for Remotion 4: export a component `Film` and a constant `DURATION_IN_FRAMES`. No external images, fonts or files.
