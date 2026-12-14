@@ -82,7 +82,7 @@ def main():
     ap.add_argument("--src", "--source", dest="src", help="Optional film src/ directory to verify font sizes >= 40 px")
     ap.add_argument("--max-empty", type=float, default=0.75, help="Max allowed effective empty stage ratio (default 0.75: bar film A measures 0.742, bar film B 0.594)")
     ap.add_argument("--min-hero-w", type=float, default=0.50, help="Min hero width ratio across body shots (default 0.50)")
-    ap.add_argument("--lockup-tail", type=float, default=3.6, help="Ending lockup seconds exempt from empty-stage cap (default 3.6s)")
+    ap.add_argument("--lockup-tail", type=float, default=None, help="Ending lockup seconds exempt from empty-stage cap (default: 3.6s, but only on clips >= 12s long enough to contain an ending; shorter clips are measured in full). Pass explicitly to override.")
     ap.add_argument("--json", dest="json_out", help="Optional JSON report path")
     args = ap.parse_args()
 
@@ -93,7 +93,14 @@ def main():
         sys.exit(2)
 
     dur_s = n / 2.0
-    body_end = max(1, int((dur_s - args.lockup_tail) * 2)) if dur_s > args.lockup_tail + 1.0 else n
+    # The lockup exemption only makes sense when the clip is long enough to
+    # contain an ending. On a short clip (opening test, single shot) applying
+    # the 3.6s tail would measure only the first second or so and judge the
+    # opening title instead of the clip, so default to no exemption there.
+    # An explicitly passed --lockup-tail is always honoured.
+    lockup_tail = args.lockup_tail if args.lockup_tail is not None else (3.6 if dur_s >= 12.0 else 0.0)
+    body_end = max(1, int((dur_s - lockup_tail) * 2)) if dur_s > lockup_tail + 1.0 else n
+    measured = f"measured 0.0-{body_end / 2.0:.1f}s of {dur_s:.1f}s (lockup tail {lockup_tail:.1f}s)"
     metrics = [measure_frame(frames[i]) for i in range(n)]
 
     failures = []
@@ -122,6 +129,8 @@ def main():
         "video": args.video,
         "frames_sampled": n,
         "duration_s": dur_s,
+        "measured_range_s": [0.0, round(body_end / 2.0, 2)],
+        "lockup_tail_s": lockup_tail,
         "frame0_hero_width": metrics[0]["hero_width_ratio"],
         "median_body_hero_width": round(med_hero_w, 3),
         "median_body_empty_stage": round(med_empty, 3),
@@ -135,12 +144,12 @@ def main():
             json.dump(report, f, indent=2)
 
     if failures:
-        print(f"FAIL check-composition: {len(failures)} issue(s)")
+        print(f"FAIL check-composition: {len(failures)} issue(s), {measured}")
         for f in failures:
             print("  -", f)
         sys.exit(1)
 
-    print(f"OK check-composition: hero width {med_hero_w*100:.1f}% (>= {args.min_hero_w*100:.0f}%), empty stage {med_empty*100:.1f}% (<= {args.max_empty*100:.0f}%), frame 0 alive, body type >= 40 px")
+    print(f"OK check-composition: hero width {med_hero_w*100:.1f}% (>= {args.min_hero_w*100:.0f}%), empty stage {med_empty*100:.1f}% (<= {args.max_empty*100:.0f}%), frame 0 alive, body type >= 40 px, {measured}")
 
 if __name__ == "__main__":
     main()

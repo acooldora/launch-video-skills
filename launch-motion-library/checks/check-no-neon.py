@@ -13,6 +13,9 @@ Prevents generic dark cyberpunk / "neon style" aesthetics:
   Pixel video check (<video.mp4>):
     6. Samples frames at 2 fps and rejects dark-dominant frames surrounded by
        saturated neon border/halo pixels (dark-canvas neon-glow ratio > threshold).
+       A saturated pixel only counts when it has a soft falloff next to it (dimmer
+       neon-hue pixels extending beyond the immediate edge), so a flat, hard-edged
+       brand-colour logo on a dark stage is not mistaken for a glow.
 
 Exits 0 on clean flat editorial films, 1 on neon/glow/glassmorphism violations.
 """
@@ -239,6 +242,28 @@ def decode_samples(video_path, fps=2, w=320, h=180):
     return np.frombuffer(raw[:n * w * h * 3], dtype=np.uint8).reshape((n, h, w, 3))
 
 
+def dilate(mask, radius):
+    """Chebyshev dilation by `radius` px without wrap-around at frame edges."""
+    padded = np.pad(mask, radius, mode="constant", constant_values=False)
+    out = np.zeros_like(mask)
+    h, w = mask.shape
+    for dy in range(2 * radius + 1):
+        for dx in range(2 * radius + 1):
+            out |= padded[dy:dy + h, dx:dx + w]
+    return out
+
+
+def erode(mask, radius):
+    """Chebyshev erosion by `radius` px (frame edges count as inside)."""
+    padded = np.pad(mask, radius, mode="constant", constant_values=True)
+    out = np.ones_like(mask)
+    h, w = mask.shape
+    for dy in range(2 * radius + 1):
+        for dx in range(2 * radius + 1):
+            out &= padded[dy:dy + h, dx:dx + w]
+    return out
+
+
 def scan_video_neon(video_path, max_neon_ratio=0.0025):
     frames = decode_samples(video_path, fps=2)
     flagged = []
@@ -263,14 +288,25 @@ def scan_video_neon(video_path, max_neon_ratio=0.0025):
         is_cyan_neon = (b > 0.50) & (g > 0.50) & (r < 0.68) & ((np.minimum(g, b) - r) > 0.14)
         is_lilac_magenta_neon = (b > 0.55) & (r > 0.45) & (g < np.minimum(r, b) - 0.06)
         is_neon_hue = (sat > 0.22) & (cmax > 0.52) & (is_cyan_neon | is_lilac_magenta_neon)
-        # Check dark-adjacency via shifted dark mask (within +/-3 px of dark canvas luma < 0.09)
+        # A glow falls off gradually: dimmer pixels of the same hue extend
+        # several px beyond the saturated core. A flat, hard-edged shape (a
+        # brand-colour logo) transitions straight to the dark canvas, apart
+        # from a ~1 px compression/scaling fringe. So only count saturated
+        # pixels that sit next to a real falloff band: dim neon-hue pixels
+        # that are NOT within 1 px of the core.
+        is_cyan_dim = (b > 0.25) & (g > 0.25) & (r < 0.68) & ((np.minimum(g, b) - r) > 0.07)
+        is_lilac_dim = (b > 0.28) & (r > 0.22) & (g < np.minimum(r, b) - 0.03)
+        is_dim_neon = (sat > 0.18) & (cmax > 0.15) & (cmax <= 0.55) & (is_cyan_dim | is_lilac_dim)
+        falloff = is_dim_neon & ~dilate(is_neon_hue, 1)
+        near_falloff = dilate(falloff, 4)
+        # Thin saturated shapes (neon borders/lines) have no thick interior
+        # and always count; only thick, hard-edged flat regions are exempt.
+        thick_flat = dilate(erode(is_neon_hue, 2), 2)
+        thin_neon = is_neon_hue & ~thick_flat
+        # Check dark-adjacency (within 3 px of dark canvas luma < 0.09)
         dark = luma < 0.09
-        near_dark = dark.copy()
-        for dy in (-3, -2, -1, 1, 2, 3):
-            near_dark |= np.roll(dark, dy, axis=0)
-        for dx in (-3, -2, -1, 1, 2, 3):
-            near_dark |= np.roll(dark, dx, axis=1)
-        neon_px = is_neon_hue & near_dark
+        near_dark = dilate(dark, 3)
+        neon_px = is_neon_hue & near_dark & (near_falloff | thin_neon)
         ratio = float(np.mean(neon_px))
         if ratio > max_ratio:
             max_ratio = ratio

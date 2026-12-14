@@ -39,5 +39,8 @@
       "caption": "Spring release showcase"
     }
   ],
-  "chart_series": []
+  "chart_series": [],
+  "copy_lines": {
+    "headline": "Launch notes your team actually reads"
+  }
 }

@@ -185,6 +185,54 @@ def main():
         )
         results.append(run([PY, str(ROOT / "checks/check-facts.py"), "--facts", str(ROOT / "templates/site-facts-template.json"), "--src", str(bad_fact_dir)], False, "negative: false employer + invented metric + chart must FAIL"))
 
+        # Issue #2: checker false verdicts on real input
+        md_plan = td_p / "plan-md-tld.md"
+        md_plan.write_text(
+            (ROOT / "templates/shot-plan-template.md").read_text(encoding="utf-8").replace("example.com", "obsidian.md"),
+            encoding="utf-8",
+        )
+        results.append(run([PY, str(ROOT / "checks/check-structure.py"), str(md_plan)], True, "positive: .md TLD web address (obsidian.md) passes structure"))
+
+        raw_site = td_p / "raw_site"
+        raw_site.mkdir()
+        (raw_site / "index.html").write_text(
+            '<ul><li class="row"><strong>Thin</strong>king, Fast and Slow</li></ul>'
+            '<div class="stat"><span>12 000+</span> <span>monthly releases shipped</span></div>'
+            '<div class="text-xs">Books/</div><h1>Notes that think with you</h1>',
+            encoding="utf-8",
+        )
+        split_facts = td_p / "split-facts.json"
+        split_facts.write_text(json.dumps({
+            "people": [], "conferences": [], "chart_series": [],
+            "cases": [{"slug": "tfs", "company": "Books/", "title": "Thinking, Fast and Slow", "metric": ""}],
+            "stats": [{"value": "12 000+", "label": "monthly releases shipped"}],
+            "copy_lines": {"headline": "Notes that think with you"},
+        }), encoding="utf-8")
+        results.append(run([PY, str(ROOT / "checks/check-facts.py"), "--facts", str(split_facts), "--raw-site", str(raw_site)], True, "positive: fact split by inline tags + verbatim copy_lines pass raw-site"))
+        invented_facts = td_p / "invented-copy-facts.json"
+        invented_facts.write_text(json.dumps({
+            "people": [], "conferences": [], "chart_series": [], "cases": [], "stats": [],
+            "copy_lines": {"headline": "The fastest notes app on Earth"},
+        }), encoding="utf-8")
+        results.append(run([PY, str(ROOT / "checks/check-facts.py"), "--facts", str(invented_facts), "--raw-site", str(raw_site)], False, "negative: invented copy_lines headline must FAIL raw-site"))
+
+        short_clip = td_p / "clip5s.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y",
+                        "-f", "lavfi", "-i", "color=c=0x0F0F0F:s=1920x1080:d=1.5:r=60",
+                        "-f", "lavfi", "-i", "color=c=0x0F0F0F:s=1920x1080:d=3.5:r=60",
+                        "-filter_complex", "[0]drawbox=x=560:y=480:w=800:h=120:color=0xDADADA:t=fill[a];[1]drawbox=x=160:y=200:w=1600:h=800:color=0x1F1F1F:t=fill,drawbox=x=230:y=260:w=1400:h=60:color=0xDADADA:t=fill[b];[a][b]concat=n=2:v=1:a=0,format=yuv420p",
+                        str(short_clip)], check=True)
+        results.append(run([PY, str(ROOT / "checks/check-composition.py"), str(short_clip)], True, "positive: 5s clip measured in full (no lockup tail) passes composition"))
+
+        flat_logo = td_p / "flat-logo.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x0F0F0F:s=1920x1080:d=2:r=60",
+                        "-vf", "drawbox=x=885:y=300:w=150:h=150:color=0xA88BFA:t=fill,format=yuv420p", str(flat_logo)], check=True)
+        results.append(run([PY, str(ROOT / "checks/check-no-neon.py"), str(flat_logo)], True, "positive: flat hard-edged brand-colour square is not neon glow"))
+        glow_logo = td_p / "glow-logo.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x0F0F0F:s=1920x1080:d=2:r=60",
+                        "-vf", "drawbox=x=460:y=240:w=1000:h=600:color=0x22D3EE:t=8,format=yuv420p", str(glow_logo)], check=True)
+        results.append(run([PY, str(ROOT / "checks/check-no-neon.py"), str(glow_logo)], False, "negative: thin neon border on dark stage must FAIL no-neon"))
+
     passed = sum(1 for r in results if r)
     total = len(results)
     print(f"\nRegression Summary: {passed}/{total} checks passed.")
