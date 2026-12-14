@@ -8,7 +8,11 @@ and fabricated growth charts in launch films.
 Checks:
   1. Ground-Truth Check (--raw-site <dir>):
      Verifies every person name, role, company, stat value/label, case title/author/metric,
-     and conference date in site-facts.json appears VERBATIM inside the downloaded raw live site files.
+     conference date, and optional copy_lines entry in site-facts.json appears VERBATIM
+     inside the downloaded raw live site files. A fact also passes when it appears in the
+     tag-stripped text of an .html file, so copy split by inline markup
+     (<strong>Thin</strong>king) is not a false mismatch; the raw blob is still checked
+     so strings that only exist inside JS bundles keep working.
   2. Person-to-Company Attribution Lock (--src <dir>):
      Scans TSX/TS source objects & cards. Whenever any real person's name/surname from
      site-facts.json appears alongside a company string, verifies the attributed company
@@ -47,22 +51,36 @@ def levenshtein(a, b):
     return prev[-1]
 
 
+def tag_stripped_text(raw_html):
+    """Visible text of an HTML file: drop script/style blocks, then remove tags
+    without inserting spaces, so text split by inline markup (<strong>Thin</strong>king)
+    rejoins into the contiguous string a visitor reads."""
+    without_blocks = re.sub(r"<(script|style)\b[^>]*>[\s\S]*?</\1\s*>", "", raw_html, flags=re.I)
+    return html.unescape(re.sub(r"<[^>]+>", "", without_blocks))
+
+
 def verify_facts_against_raw(facts, raw_dir):
     issues = []
     blob_parts = []
+    stripped_parts = []
     for root, _, files in os.walk(raw_dir):
         for fn in files:
             if fn.endswith((".html", ".js", ".json", ".txt", ".md")):
                 p = os.path.join(root, fn)
-                blob_parts.append(html.unescape(open(p, encoding="utf-8", errors="ignore").read()))
+                raw = open(p, encoding="utf-8", errors="ignore").read()
+                blob_parts.append(html.unescape(raw))
+                if fn.endswith(".html"):
+                    stripped_parts.append(tag_stripped_text(raw))
     blob = norm("\n".join(blob_parts))
+    stripped_blob = norm("\n".join(stripped_parts))
     if not blob:
         return [f"No readable raw site files found in {raw_dir}"]
 
     def must_exist(val, ctx):
         if not val:
             return
-        if norm(val) not in blob:
+        needle = norm(val)
+        if needle not in blob and needle not in stripped_blob:
             issues.append(f"RAW-SITE MISMATCH ({ctx}): {val!r} not found verbatim in {raw_dir}")
 
     for person in facts.get("people", []):
@@ -81,6 +99,13 @@ def verify_facts_against_raw(facts, raw_dir):
     for cf in facts.get("conferences", []):
         must_exist(cf.get("date"), "conference.date")
         must_exist(cf.get("caption"), "conference.caption")
+    # Optional on-screen copy (headlines, product-UI strings) recorded verbatim
+    # from the site. Values may be a single string or a list of strings.
+    copy_lines = facts.get("copy_lines") or {}
+    if isinstance(copy_lines, dict):
+        for key, val in copy_lines.items():
+            for line in val if isinstance(val, list) else [val]:
+                must_exist(line, f"copy_lines.{key}")
     return issues
 
 

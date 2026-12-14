@@ -5,7 +5,9 @@ Enforces:
   1. Every shot is labeled 'opening', 'body', or 'ending' in the Role column.
   2. Exactly ONE 'opening' shot (Shot 1), >= 2 'body' shots, ONE 'ending' shot (last).
   3. Zero decorative middle dots (U+00B7) anywhere.
-  4. Ending shot must include web address (any valid TLD, excluding file extensions) AND
+  4. Ending shot must include web address (any valid TLD; the explicit Web Address
+     field is trusted as-is, so domains like obsidian.md / example.py pass, while the
+     free-text fallback still excludes file extensions) AND
      cite an approved ending recipe from recipes/recipes.json (default: ending-logo-part-dock).
   5. Zero citations of any hard-banned entry from banned.json across the entire shot-plan.
   6. Every shot with a counter/chart/value animation must specify a Camera-lock window.
@@ -118,14 +120,23 @@ def main():
         if not cap or cap in ("-", "none", "n/a"):
             fails.append(f"body-caption     body shot {roles[idx][0]} must have a plain-words caption")
 
-    # Ending web address (any valid TLD, excluding common file extensions)
+    # Ending web address. The explicit Web Address field is trusted without the
+    # file-extension filter: real TLDs collide with extensions (obsidian.md,
+    # python.org-style .py/.ts country domains, ...). Only the free-text
+    # fallback scan of the ending caption keeps the filter, so a stray file
+    # name mentioned there does not count as the product address.
     domain_re = re.compile(r"(?:https?://)?(?:[a-z0-9-]+\.)+([a-z]{2,24})(?:/[^\s`|]*)?", re.I)
     file_ext = {"md", "py", "json", "mjs", "js", "ts", "tsx", "wav", "mp3", "mp4", "png", "jpg", "jpeg", "svg", "html", "txt"}
-    has_domain = lambda s: any(m.group(1).lower() not in file_ext for m in domain_re.finditer(s or ""))
+
+    def has_domain(s, trust_field=False):
+        return any(
+            trust_field or m.group(1).lower() not in file_ext
+            for m in domain_re.finditer(s or "")
+        )
 
     field = re.search(r"web address\W*:?\**\s*:?\s*`?([^`\n]+)", text, re.I)
     ending_text = roles[endings[0]][3] if len(endings) == 1 else ""
-    if not (has_domain(field.group(1) if field else "") or has_domain(ending_text)):
+    if not (has_domain(field.group(1) if field else "", trust_field=True) or has_domain(ending_text)):
         fails.append("ending-address   shot-plan.md must include the product web address for the ending lockup")
 
     # Require approved ending recipe from catalog
